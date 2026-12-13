@@ -55,11 +55,47 @@ function selectSource(name) {
     button.setAttribute('aria-pressed', String(button === selected));
   }
   $('#urls').placeholder = selected.dataset.example;
+  const direct = name === 'YouTube';
+  const label = $('#download span');
+  const help = $('#homeLinkHelp');
+  label.dataset.i = direct ? 'downloadNow' : 'addQueue';
+  help.dataset.i = direct ? 'directLinkHelp' : 'linkHelp';
+  label.textContent = t(label.dataset.i);
+  help.textContent = t(help.dataset.i);
 }
 function invalidate(){analyzed=null;analysisUrl='';$('#preview').hidden=true;$('#trackField').hidden=true;$('#analysisError').hidden=true;}
 function urlsFrom(text){return [...new Set((text.match(/https?:\/\/[^\s<>"']+/g)||[]).map(u=>u.replace(/[),.;]+$/,'')))];}
 async function analyze(){const urls=urlsFrom($('#urls').value);if(!urls.length)return toast(t('selectOne'));if(urls.length!==1)return toast(t('oneOnly'));const button=$('#analyze');button.disabled=true;button.querySelector('span').textContent=t('analyzing');$('#analysisError').hidden=true;try{const result=await rpc('analyze',{url:urls[0]});if(urlsFrom($('#urls').value).join('')!==urls[0])return;analyzed=result;analysisUrl=urls[0];selectSource(result.source);$('#videoTitle').textContent=result.title||result.url;$('#videoMeta').textContent=[result.uploader,duration(result.duration)].filter(Boolean).join(' · ');const image=$('#thumbnail');image.hidden=!result.thumbnail;image.src=result.thumbnail||'';image.onerror=()=>image.hidden=true;$('#preview').hidden=false;refreshOptions($('#homeOptions'));updateTrack();}catch(e){window.VideoFlowSounds?.play('error');$('#analysisError').textContent=t(e.message);$('#analysisError').hidden=false;}finally{button.disabled=false;button.querySelector('span').textContent=t('analyze')}}
-async function enqueueDownloads(collection=false){const urls=urlsFrom($(collection?'#collectionUrl':'#urls').value);if(!urls.length)return toast(t('selectOne'));if(collection&&urls.length!==1)return toast(t('invalid_collection'));const options=readOptions($(collection?'#collectionOptions':'#homeOptions'));const jobs=urls.map(url=>({kind:collection?'collection':'download',url,title:analyzed&&analysisUrl===url&&!collection?analyzed.title:url,...options}));if(!collection&&jobs.length===1&&analyzed&&analysisUrl===urls[0]&&$('#track').value!==''&&options.mode!=='silent'){const track=analyzed.tracks[Number($('#track').value)];if(track){jobs[0].formatIds=track.ids;jobs[0].trackLabel=track.label;}}await rpc('enqueue',{jobs});toast(t('added'));navigate('downloads');await refresh();}
+async function enqueueDownloads(collection = false) {
+  const button = $(collection ? '#importCollection' : '#download');
+  if (button.disabled) return;
+  const urls = urlsFrom($(collection ? '#collectionUrl' : '#urls').value);
+  if (!urls.length) return toast(t('selectOne'));
+  if (collection && urls.length !== 1) return toast(t('invalid_collection'));
+  const options = readOptions($(collection ? '#collectionOptions' : '#homeOptions'));
+  const jobs = urls.map(url => {
+    const analysis = !collection && analysisUrl === url ? analyzed : null;
+    return {kind: collection ? 'collection' : 'download', url, title: analysis?.title || url,
+      direct: !collection && !analysis, ...options};
+  });
+  if (!collection && jobs.length === 1 && analyzed && analysisUrl === urls[0]
+      && $('#track').value !== '' && options.mode !== 'silent') {
+    const track = analyzed.tracks[Number($('#track').value)];
+    if (track) {
+      jobs[0].formatIds = track.ids;
+      jobs[0].trackLabel = track.label;
+    }
+  }
+  button.disabled = true;
+  try {
+    await rpc('enqueue', {jobs});
+    toast(t('added'));
+    navigate('downloads');
+    await refresh();
+  } finally {
+    button.disabled = false;
+  }
+}
 function bytes(value){const n=Number(value)||0;if(n<1024)return n+' B';if(n<1048576)return(n/1024).toFixed(1)+' KB';if(n<1073741824)return(n/1048576).toFixed(1)+' MB';return(n/1073741824).toFixed(2)+' GB';}
 function duration(value){if(!value)return'';const n=Math.floor(value);return n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'):Math.floor(n/60)+':'+String(n%60).padStart(2,'0');}
 
@@ -173,6 +209,9 @@ matchMedia('(prefers-color-scheme:light)').addEventListener('change',appearance)
 async function start(){translate();initOptions($('#homeOptions'));initOptions($('#collectionOptions'));setTool('audio');renderAppearance();renderJobs();paintIcons();try{snapshot=await rpc('state');cfg={...cfg,...snapshot.settings};translate();settingsFields();appearance();renderAppearance();initOptions($('#homeOptions'));initOptions($('#collectionOptions'));setTool(tool);await refresh();}catch(e){if(window.Native)toast(t(e.message));}setInterval(()=>{if(!document.hidden&&window.Native)refresh().catch(()=>{});},1400);}
 Object.assign(strings, wallpaperCopy);
 Object.assign(strings, {
+  downloadNow: ['Descargar ahora', 'Download now', 'Baixar agora'],
+  directLinkHelp: ['Pega un enlace por línea. Puedes descargar de inmediato o analizar un video para ver sus calidades y pistas de audio.', 'Paste one link per line. Download right away or analyze a video to see its quality options and audio tracks.', 'Cole um link por linha. Baixe na hora ou analise um vídeo para ver as opções de qualidade e as faixas de áudio.'],
+  youtube_video_required: ['Pega un enlace de video de YouTube. Para listas y canales, usa su apartado.', 'Paste a YouTube video link. Use Playlists and channels for collections.', 'Cole um link de vídeo do YouTube. Para listas e canais, use a seção correspondente.'],
   preparingMp4: ['Preparando MP4 para edición', 'Preparing MP4 for editing', 'Preparando MP4 para edição'],
   mp4_incompatible: ['No se pudo preparar un MP4 con los códecs esperados.', 'Could not prepare an MP4 with the expected codecs.', 'Não foi possível preparar um MP4 com os codecs esperados.'],
   filterStatus: ['Filtrar por estado', 'Filter by status', 'Filtrar por status'],

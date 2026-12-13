@@ -64,8 +64,8 @@ Las APK se publican firmadas y acompañadas de `SHA256SUMS.txt`.
 
 ## Uso rápido
 
-1. En **Inicio**, pega un enlace y toca **Analizar video** para ver la información, las calidades y las pistas disponibles.
-2. Elige el resultado y toca **Añadir a Descargas**. Para descargar un lote, pega un enlace por línea.
+1. En **Inicio**, pega un enlace. Puedes tocar **Analizar video** para ver la información, las calidades y las pistas disponibles.
+2. Elige el formato y la calidad. Para YouTube, toca **Descargar ahora**. Para las demás plataformas, toca **Añadir a Descargas**. Puedes pegar un enlace por línea para descargar varios archivos.
 3. Para una colección de YouTube, abre **Listas y canales** y revisa la estimación antes de tocar **Descargar colección**.
 
 VideoFlow procesa los trabajos en el dispositivo. Si un sitio solicita verificar tu acceso, puedes importar un archivo propio de sesión desde **Configuración → Importar cookies.txt**.

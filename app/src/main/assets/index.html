@@ -40,7 +40,7 @@
         </div>
         <div class="label-row"><label id="sourceLabel" for="urls" data-i="links">Enlace o varios enlaces</label><button id="paste" class="text-button" data-i="paste">Pegar</button></div>
         <textarea id="urls" rows="3" placeholder="https://www.youtube.com/watch?v=…" spellcheck="false"></textarea>
-        <p class="hint" data-i="linkHelp">Pega un enlace por línea o comparte desde otra aplicación a VideoFlow.</p>
+        <p id="homeLinkHelp" class="hint" data-i="directLinkHelp">Pega un enlace por línea. Puedes descargar de inmediato o analizar un video para ver sus calidades y pistas de audio.</p>
         <button id="analyze" class="secondary wide"><i data-icon="search"></i><span data-i="analyze">Analizar video</span></button>
         <p id="analysisError" class="error" role="alert" hidden></p>
       </section>
@@ -49,7 +49,7 @@
         <div class="panel-heading"><h3 data-i="downloadOptions">Opciones de descarga</h3><span class="pill" data-i="local">En tu celular</span></div>
         <div id="homeOptions" class="options-grid"></div>
         <label class="field" id="trackField" hidden><span data-i="track">Pista de audio</span><select id="track"></select><small data-i="trackHelp">Se muestran las pistas que el sitio permite descargar.</small></label>
-        <button id="download" class="primary wide"><i data-icon="download"></i><span data-i="addQueue">Añadir a Descargas</span></button>
+        <button id="download" class="primary wide"><i data-icon="download"></i><span data-i="downloadNow">Descargar ahora</span></button>
         <p class="hint destination"><i data-icon="folder"></i><span>Descargas / VideoFlow</span></p>
       </section>
       <button class="feature-link" data-page="collections"><i data-icon="list"></i><div><strong data-i="wholeCollection">¿Una lista o un canal completo?</strong><span data-i="collectionLink">Importa su enlace desde Listas y canales.</span></div><span>→</span></button>

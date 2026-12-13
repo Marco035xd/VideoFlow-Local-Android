@@ -104,6 +104,26 @@ public final class Engine {
         } catch (URISyntaxException ignored) { }
         throw new IllegalArgumentException("invalid_url");
     }
+
+    // The supplied URL has already been checked as a YouTube link.
+    static String youtubeVideoUrl(String url) {
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost().toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+        List<String> path = uri.getPathSegments();
+        String videoId = null;
+        if (matchesDomain(host, "youtu.be") && path.size() == 1) {
+            videoId = path.get(0);
+        } else if (path.equals(List.of("watch"))) {
+            videoId = uri.getQueryParameter("v");
+        } else if (path.size() == 2 && Set.of("shorts", "live", "embed", "v").contains(path.get(0))) {
+            videoId = path.get(1);
+        }
+        if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) {
+            throw new IllegalArgumentException("youtube_video_required");
+        }
+        return "https://www.youtube.com/watch?v=" + videoId;
+    }
+
     private static YoutubeDLRequest base(Context context, String url) {
         YoutubeDLRequest request = new YoutubeDLRequest(checkedUrl(url));
         if (SINGLE_VIDEO_POSTS.contains(source(url))) request.addOption("--playlist-items", "1");
@@ -238,7 +258,7 @@ public final class Engine {
     public static JSONArray download(Context context, JSONObject job, Progress progress) throws Exception {
         init(context); String id = job.optString("id"); File work = workDir(context, id);
         String url = job.optString("url");
-        YoutubeDLRequest request = base(context, url);
+        YoutubeDLRequest request = base(context, job.optBoolean("direct") ? youtubeVideoUrl(url) : url);
         if (cancelled.contains(id)) throw new InterruptedException("cancelled");
         request.addOption("--no-playlist"); request.addOption("--newline"); request.addOption("--progress"); request.addOption("--no-quiet"); request.addOption("--no-mtime");
         request.addOption("--no-overwrites"); request.addOption("--restrict-filenames"); request.addOption("--trim-filenames", 160);

@@ -166,6 +166,9 @@ public class MainActivity extends AppCompatActivity {
                         String url = Engine.checkedUrl(j.optString("url"));
                         String source = Engine.source(url);
                         if (kind.equals("collection") && !source.equals("YouTube")) throw new IllegalArgumentException("invalid_collection");
+                        boolean direct = kind.equals("download") && source.equals("YouTube") && j.optBoolean("direct");
+                        if (direct) Engine.youtubeVideoUrl(url);
+                        Store.put(j, "direct", direct);
                         Store.put(j, "url", url);
                         Store.put(j, "source", source);
                     }
