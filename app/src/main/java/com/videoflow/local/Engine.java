@@ -2,6 +2,8 @@ package com.videoflow.local;
 
 import android.content.*;
 import android.database.Cursor;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.provider.MediaStore;
@@ -241,30 +243,36 @@ public final class Engine {
         request.addOption("--no-playlist"); request.addOption("--newline"); request.addOption("--progress"); request.addOption("--no-quiet"); request.addOption("--no-mtime");
         request.addOption("--no-overwrites"); request.addOption("--restrict-filenames"); request.addOption("--trim-filenames", 160);
         request.addOption("-o", new File(work, "%(title).120B [%(id)s].%(ext)s").getAbsolutePath());
-        request.addCommands(List.of("--print-to-file", "after_move:%(filepath)s", new File(work, "outputs.txt").getAbsolutePath()));
+        File list = new File(work, "outputs.txt");
+        request.addCommands(List.of("--print-to-file", "after_move:%(filepath)s", list.getAbsolutePath()));
         String format = job.optString("format", "mp4"), mode = job.optString("mode", "video");
+        boolean editorMp4 = format.equals("mp4") && !mode.equals("audio");
+        if (editorMp4) Files.deleteIfExists(list.toPath());
         request.addOption("-f", formatSelector(job));
         if (mode.equals("audio")) {
             request.addOption("-x"); request.addOption("--audio-format", format.equals("ogg") ? "vorbis" : format);
             request.addOption("--audio-quality", audioBitrate(job) + "K");
         } else {
-            String container = Set.of("mov", "avi").contains(format) ? "mkv" : format;
+            String container = editorMp4 || Set.of("mov", "avi").contains(format) ? "mkv" : format;
             request.addOption("--merge-output-format", container);
-            request.addOption("--recode-video", format);
+            if (!editorMp4) request.addOption("--recode-video", format);
         }
         request.addOption("--no-simulate");
+        float downloadLimit = editorMp4 ? 80 : 99;
+        float downloadScale = editorMp4 ? .8f : 1f;
         try {
-            execute(context, request, id, (percent, eta, line) -> { progress.changed(Math.max(0, Math.min(99, percent)), line.startsWith("[videoflow]") ? "reconnecting" : line.startsWith("[download]") ? "downloading" : "processing"); return Unit.INSTANCE; });
+            execute(context, request, id, (percent, eta, line) -> { progress.changed(Math.max(0, Math.min(downloadLimit, percent * downloadScale)), line.startsWith("[videoflow]") ? "reconnecting" : line.startsWith("[download]") ? "downloading" : "processing"); return Unit.INSTANCE; });
         } catch (Exception e) {
             if (cancelled.contains(id)) throw new InterruptedException("cancelled");
             String msg = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
             if (Store.get(context).settings().optString("connection").equals("auto") && (msg.contains("timed out") || msg.contains("connection reset") || msg.contains("connection refused") || msg.contains("unreachable"))) {
                 progress.changed(0, "reconnecting"); request.addOption("--force-ipv4");
-                execute(context, request, id, (percent, eta, line) -> { progress.changed(Math.max(0, Math.min(99, percent)), line.startsWith("[videoflow]") ? "reconnecting" : "downloading"); return Unit.INSTANCE; });
+                if (editorMp4) Files.deleteIfExists(list.toPath());
+                execute(context, request, id, (percent, eta, line) -> { progress.changed(Math.max(0, Math.min(downloadLimit, percent * downloadScale)), line.startsWith("[videoflow]") ? "reconnecting" : "downloading"); return Unit.INSTANCE; });
             } else throw e;
         }
         if (cancelled.contains(id)) throw new InterruptedException("cancelled");
-        List<File> outputs = new ArrayList<>(); File list = new File(work, "outputs.txt");
+        List<File> outputs = new ArrayList<>();
         if (list.isFile()) for (String line : Files.readAllLines(list.toPath(), StandardCharsets.UTF_8)) {
             File f = new File(line.trim()).getCanonicalFile();
             if (f.getParentFile().equals(work.getCanonicalFile()) && f.isFile() && f.length() > 0 && !outputs.contains(f)) outputs.add(f);
@@ -272,6 +280,10 @@ public final class Engine {
         if (outputs.isEmpty()) throw new IOException("no_output");
         JSONArray result = new JSONArray();
         for (File output : outputs) {
+            if (editorMp4) {
+                result.put(prepareDownloadedMp4(context, id, output, mode.equals("silent"), progress));
+                continue;
+            }
             if (mode.equals("silent")) {
                 File silent = new File(work, "videoflow-silent." + format);
                 runFfmpeg(context, id, List.of("-y", "-nostdin", "-hide_banner", "-i", output.getAbsolutePath(), "-map", "0:v:0", "-c:v", "copy", "-an", "-progress", "pipe:1", "-nostats", silent.getAbsolutePath()), 1, progress);
@@ -284,6 +296,65 @@ public final class Engine {
             result.put(published);
         }
         return result;
+    }
+
+    private static JSONObject prepareDownloadedMp4(Context context, String id, File source, boolean silent, Progress progress)
+            throws Exception {
+        File staged = File.createTempFile("mp4-edicion-", ".mp4", source.getParentFile());
+        try {
+            progress.changed(80, "preparingMp4");
+            List<String> command = new ArrayList<>(List.of("-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+                    "-i", source.getAbsolutePath(), "-map", "0:V:0"));
+            command.addAll(silent ? List.of("-an") : List.of("-map", "0:a:0?"));
+            addEditingMp4Options(command, "keep");
+            command.addAll(List.of("-progress", "pipe:1", "-nostats", staged.getAbsolutePath()));
+            runFfmpeg(context, id, command, Math.max(1, videoDuration(source)),
+                    (percent, phase) -> progress.changed(80 + Math.max(0, percent) * .19f, "preparingMp4"));
+            verifyEditingMp4(staged, silent);
+            String name = source.getName();
+            int extension = name.lastIndexOf('.');
+            String displayName = (extension > 0 ? name.substring(0, extension) : name) + ".mp4";
+            double duration = videoDuration(staged);
+            JSONObject published = publish(context, staged, id, displayName);
+            if (duration > 0) Store.put(published, "duration", duration);
+            source.delete();
+            return published;
+        } finally {
+            staged.delete();
+        }
+    }
+
+    private static void addEditingMp4Options(List<String> command, String height) {
+        String scale = Set.of("1080", "720", "480").contains(height)
+                ? "scale=-2:'min(" + height + ",ih)':force_divisible_by=2" : "scale=ceil(iw/2)*2:ceil(ih/2)*2";
+        command.addAll(List.of("-vf", scale + ",setsar=1", "-fps_mode", "cfr",
+                "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-crf", "22", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"));
+    }
+
+    private static void verifyEditingMp4(File file, boolean silent) throws IOException {
+        if (!file.isFile() || file.length() == 0) throw new IOException("no_output");
+        MediaExtractor extractor = new MediaExtractor();
+        int video = 0, audio = 0;
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat track = extractor.getTrackFormat(i);
+                String mime = track.getString(MediaFormat.KEY_MIME);
+                if (mime == null) continue;
+                if (mime.startsWith("video/")) {
+                    if (!"video/avc".equals(mime)) throw new IOException("mp4_incompatible");
+                    video++;
+                } else if (mime.startsWith("audio/")) {
+                    if (!"audio/mp4a-latm".equals(mime) || track.getInteger(MediaFormat.KEY_SAMPLE_RATE) != 48000)
+                        throw new IOException("mp4_incompatible");
+                    audio++;
+                }
+            }
+        } finally {
+            extractor.release();
+        }
+        if (video != 1 || audio > (silent ? 0 : 1)) throw new IOException("mp4_incompatible");
     }
     static int audioBitrate(JSONObject job) {
         int bitrate = job.optInt("bitrate", 192);
@@ -352,6 +423,9 @@ public final class Engine {
             String codec = Map.of("mp3", "libmp3lame", "ogg", "libvorbis", "m4a", "aac", "flac", "flac", "wav", "pcm_s16le", "opus", "libopus").get(format);
             command.addAll(List.of("-c:a", codec));
             if (!Set.of("wav", "flac").contains(format)) command.addAll(List.of("-b:a", Integer.toString(Math.max(64, Math.min(320, job.optInt("bitrate", 192)))) + "k"));
+        } else if (format.equals("mp4") && !kind.equals("compress")) {
+            command.addAll(List.of("-map", "0:V:0", "-map", "0:a:0?"));
+            addEditingMp4Options(command, job.optString("height", "keep"));
         } else {
             command.addAll(List.of("-map", "0:v:0", "-map", "0:a:0?", "-c:v", format.equals("webm") ? "libvpx-vp9" : format.equals("avi") ? "mpeg4" : "libx264"));
             if (format.equals("webm")) command.addAll(List.of("-b:v", "0", "-crf", "34", "-deadline", "realtime", "-cpu-used", "5"));
@@ -370,6 +444,7 @@ public final class Engine {
         JSONArray media = new JSONArray(); media.put(publish(context, output, id)); return media;
     }
     private static void runFfmpeg(Context context, String id, List<String> arguments, double duration, Progress progress) throws Exception {
+        if (cancelled.contains(id)) throw new InterruptedException("cancelled");
         List<String> command = new ArrayList<>(); command.add(new File(context.getApplicationInfo().nativeLibraryDir, "libffmpeg.so").getAbsolutePath()); command.addAll(arguments);
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         File packages = new File(context.getNoBackupFilesDir(), "youtubedl-android/packages");
@@ -390,18 +465,22 @@ public final class Engine {
     public static void prepare(String id) { cancelled.remove(id); }
     public static boolean isCancelled(String id) { return cancelled.contains(id); }
     private static JSONObject publish(Context context, File file, String id) throws Exception {
+        return publish(context, file, id, file.getName());
+    }
+    private static JSONObject publish(Context context, File file, String id, String displayName) throws Exception {
         if (cancelled.contains(id)) throw new InterruptedException("cancelled");
         ContentResolver resolver = context.getContentResolver(); ContentValues values = new ContentValues();
         String ext = file.getName().substring(file.getName().lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         String mime = Map.ofEntries(Map.entry("mp4", "video/mp4"), Map.entry("mkv", "video/x-matroska"), Map.entry("mov", "video/quicktime"), Map.entry("avi", "video/x-msvideo"), Map.entry("webm", "video/webm"), Map.entry("mp3", "audio/mpeg"), Map.entry("ogg", "audio/ogg"), Map.entry("m4a", "audio/mp4"), Map.entry("flac", "audio/flac"), Map.entry("wav", "audio/wav"), Map.entry("opus", "audio/ogg")).getOrDefault(ext, "application/octet-stream");
-        values.put(MediaStore.Downloads.DISPLAY_NAME, file.getName()); values.put(MediaStore.Downloads.MIME_TYPE, mime);
+        values.put(MediaStore.Downloads.DISPLAY_NAME, displayName); values.put(MediaStore.Downloads.MIME_TYPE, mime);
         values.put(MediaStore.Downloads.RELATIVE_PATH, "Download/VideoFlow"); values.put(MediaStore.Downloads.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values); if (uri == null) throw new IOException("save_failed");
         try {
             try (InputStream in = new FileInputStream(file); OutputStream out = resolver.openOutputStream(uri)) { if (out == null) throw new IOException("save_failed"); copy(in, out); }
+            if (cancelled.contains(id)) throw new InterruptedException("cancelled");
             values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0); resolver.update(uri, values, null, null);
         } catch (Exception e) { resolver.delete(uri, null, null); throw e; }
-        JSONObject result = new JSONObject(); Store.put(result, "uri", uri.toString()); Store.put(result, "name", file.getName()); Store.put(result, "bytes", file.length()); Store.put(result, "mime", mime);
+        JSONObject result = new JSONObject(); Store.put(result, "uri", uri.toString()); Store.put(result, "name", displayName); Store.put(result, "bytes", file.length()); Store.put(result, "mime", mime);
         file.delete(); return result;
     }
     public static void importCookies(Context context, Uri uri) throws Exception {

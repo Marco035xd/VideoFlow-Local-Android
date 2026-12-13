@@ -70,6 +70,8 @@ Las APK se publican firmadas y acompañadas de `SHA256SUMS.txt`.
 
 VideoFlow procesa los trabajos en el dispositivo. Si un sitio solicita verificar tu acceso, puedes importar un archivo propio de sesión desde **Configuración → Importar cookies.txt**.
 
+Las descargas MP4 se preparan para edición en H.264 con fotogramas constantes y, si corresponde, audio AAC a 48 kHz. El procesamiento se realiza en el dispositivo antes de guardar el archivo en **Descargas / VideoFlow**.
+
 ## Compilación
 
 Usa **JDK 17** y el **Android SDK con plataforma 35**. Abre el proyecto en Android Studio o ejecuta [`CREAR_APK.ps1`](CREAR_APK.ps1) desde PowerShell en Windows.
