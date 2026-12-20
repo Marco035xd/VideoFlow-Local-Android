@@ -77,6 +77,11 @@ public class JobService extends Service {
                 store.update(id, "count", added); store.finish(id, new JSONArray());
             } else {
                 JSONArray result = job.optString("kind").equals("download") ? Engine.download(this, job, progress) : Engine.convert(this, job, progress);
+                JSONObject file = result.optJSONObject(0);
+                if (file != null && file.has("postTitle")) {
+                    store.update(id, "title", file.remove("postTitle"));
+                    store.update(id, "thumbnail", file.remove("postThumbnail"));
+                }
                 store.finish(id, result);
             }
             if (!job.optString("kind").equals("collection")) playSound("complete", R.raw.sound_complete);

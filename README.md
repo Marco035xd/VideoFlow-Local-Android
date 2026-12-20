@@ -42,7 +42,8 @@
 
 | Área | Qué puedes hacer |
 | --- | --- |
-| **Descargas** | Guarda videos de YouTube, Facebook, TikTok, Reddit, Instagram, X y clips de Twitch. Pega varios enlaces o usa **Compartir → VideoFlow Local**. |
+| **Descargas** | Guarda videos de YouTube, Facebook, TikTok, Reddit, Instagram, X, Bilibili y clips de Twitch. Pega varios enlaces o usa **Compartir → VideoFlow Local**. |
+| **Fotos de TikTok** | Pega una publicación pública de una o varias fotos. Guarda un MP4 con las fotos en orden y la música de la publicación, o selecciona **Solo audio**. |
 | **Listas y canales** | Importa colecciones de YouTube. El tamaño estimado aparece al pegar el enlace y se actualiza según el contenido, formato y calidad elegidos. Si faltan datos, se muestra un subtotal. |
 | **Cola** | Filtra por **Solo errores** o **Completadas**, ordena por fecha o título y copia el enlace original desde la tarjeta. Puedes reintentar trabajos y restaurar los retirados sin descargarlos de nuevo. |
 | **Formatos y pistas** | Elige la resolución y la pista de audio disponible, con salida de video en MP4, MKV, WebM, MOV o AVI, y de audio en MP3, OGG Vorbis, M4A, FLAC, WAV u Opus. |

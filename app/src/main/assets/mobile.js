@@ -1,6 +1,12 @@
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const strings = {
+  tiktok_photos_unavailable:['TikTok no entregó las fotos. Comprueba que la publicación siga siendo pública.','TikTok did not provide the photos. Check that the post is still public.','O TikTok não entregou as fotos. Confira se a publicação ainda é pública.'],
+  tiktok_photo_no_audio:['Esta publicación de fotos no tiene audio disponible.','This photo post has no available audio.','Esta publicação de fotos não tem áudio disponível.'],
+  tiktok_photo_media_error:['TikTok no entregó todos los archivos de la publicación. Reintenta.','TikTok did not provide all the files for this post. Try again.','O TikTok não entregou todos os arquivos da publicação. Tente novamente.'],
+  tiktok_photo_mp4:['Elige MP4 para crear un video con las fotos de TikTok.','Choose MP4 to make a video from the TikTok photos.','Escolha MP4 para criar um vídeo com as fotos do TikTok.'],
+  tiktokPhoto:['1 foto de TikTok','1 TikTok photo','1 foto do TikTok'],
+  tiktokPhotos:['{count} fotos de TikTok','{count} TikTok photos','{count} fotos do TikTok'],
 invalid_collection:['Elige un enlace de una lista o canal de YouTube.','Choose a YouTube playlist or channel link.','Escolha um link de uma lista ou canal do YouTube.'],
 post_without_video:['La publicación no contiene un video disponible.','This post does not contain an available video.','Esta publicação não contém um vídeo disponível.'],
 x_post_required:['Pega el enlace a una publicación de X con video.','Paste a link to an X post with a video.','Cole o link de uma publicação do X com vídeo.'],
@@ -43,7 +49,31 @@ function fillSelect(el,items,value){el.innerHTML=items.map(([v,label])=>option(v
 const videoFormats=[['mp4','MP4 · H.264 + AAC'],['mkv','MKV · Matroska'],['webm','WEBM · VP9 / Opus'],['mov','MOV · QuickTime'],['avi','AVI · MPEG-4']];
 const audioFormats=[['mp3','MP3'],['ogg','OGG · Vorbis'],['m4a','M4A · AAC'],['flac','FLAC'],['wav','WAV'],['opus','Opus']];
 function initOptions(container){container.innerHTML=`<label class="field full"><span>${t('content')}</span><select data-opt="mode">${[['video',t('video')],['audio',t('audio')],['silent',t('silent')]].map(([v,l])=>option(v,l)).join('')}</select></label><label class="field"><span>${t('format')}</span><select data-opt="format"></select></label><label class="field"><span data-quality-label>${t('quality')}</span><select data-opt="quality"></select></label>`;const mode=container.querySelector('[data-opt=mode]');mode.onchange=()=>{refreshOptions(container);updateTrack()};refreshOptions(container);}
-function refreshOptions(container){const audio=container.querySelector('[data-opt=mode]').value==='audio',format=container.querySelector('[data-opt=format]'),quality=container.querySelector('[data-opt=quality]');fillSelect(format,audio?audioFormats:videoFormats,format.value||(!audio?cfg.format:'mp3'));let heights=container.id==='homeOptions'&&analyzed?analyzed.heights||[]:[2160,1440,1080,720,480,360];fillSelect(quality,audio?[[128,'128 kbps'],[192,'192 kbps'],[256,'256 kbps'],[320,'320 kbps']]:[['best',t('best')],...heights.map(h=>[h,h+'p'])],audio?'192':cfg.quality);container.querySelector('[data-quality-label]').textContent=t(audio?'audioQuality':'quality');}
+function isTikTokPhotoLink(value) {
+  try {
+    const url = new URL(value);
+    return (url.hostname === 'tiktok.com' || url.hostname.endsWith('.tiktok.com'))
+      && /^\/@[^/]+\/photo\/\d+\/?$/.test(url.pathname);
+  } catch (_) { return false; }
+}
+function refreshOptions(container) {
+  const home = container.id === 'homeOptions';
+  const photo = home && (analyzed?.photoCount > 0 || urlsFrom($('#urls').value).some(isTikTokPhotoLink));
+  const mode = container.querySelector('[data-opt=mode]');
+  const silentPhoto = photo && analyzed?.hasPhotoAudio === false;
+  for (const item of mode.options) item.disabled = silentPhoto && item.value !== 'silent';
+  if (silentPhoto) mode.value = 'silent';
+  const audio = mode.value === 'audio';
+  const format = container.querySelector('[data-opt=format]');
+  const quality = container.querySelector('[data-opt=quality]');
+  fillSelect(format, audio ? audioFormats : photo ? videoFormats.slice(0, 1) : videoFormats,
+    format.value || (audio ? 'mp3' : cfg.format));
+  const heights = home && analyzed ? analyzed.heights || [] : [2160, 1440, 1080, 720, 480, 360];
+  fillSelect(quality, audio ? [[128, '128 kbps'], [192, '192 kbps'], [256, '256 kbps'], [320, '320 kbps']]
+    : [['best', t('best')], ...heights.map(h => [h, h + 'p'])], audio ? '192' : cfg.quality);
+  container.querySelector('[data-quality-label]').textContent = t(audio ? 'audioQuality' : 'quality');
+  container.dataset.photo = String(photo);
+}
 function readOptions(container){const get=key=>container.querySelector(`[data-opt=${key}]`).value;const audio=get('mode')==='audio';return{mode:get('mode'),format:get('format'),quality:audio?'best':get('quality'),bitrate:audio?get('quality'):'192'};}
 function updateTrack(){const hidden=!analyzed?.tracks?.length||$('#homeOptions [data-opt=mode]').value==='silent';$('#trackField').hidden=hidden;if(hidden)return;const selected=$('#track').value;fillSelect($('#track'),[['',t('autoTrack')],...analyzed.tracks.map((tr,i)=>[String(i),tr.label])],selected||'');}
 function selectSource(name) {
@@ -63,9 +93,52 @@ function selectSource(name) {
   label.textContent = t(label.dataset.i);
   help.textContent = t(help.dataset.i);
 }
-function invalidate(){analyzed=null;analysisUrl='';$('#preview').hidden=true;$('#trackField').hidden=true;$('#analysisError').hidden=true;}
+function invalidate() {
+  const previous = analyzed;
+  analyzed = null;
+  analysisUrl = '';
+  $('#preview').hidden = true;
+  $('#trackField').hidden = true;
+  $('#analysisError').hidden = true;
+  const options = $('#homeOptions');
+  if (options.querySelector('select') && (previous || options.dataset.photo !== String(urlsFrom($('#urls').value).some(isTikTokPhotoLink)))) {
+    refreshOptions(options);
+  }
+}
 function urlsFrom(text){return [...new Set((text.match(/https?:\/\/[^\s<>"']+/g)||[]).map(u=>u.replace(/[),.;]+$/,'')))];}
-async function analyze(){const urls=urlsFrom($('#urls').value);if(!urls.length)return toast(t('selectOne'));if(urls.length!==1)return toast(t('oneOnly'));const button=$('#analyze');button.disabled=true;button.querySelector('span').textContent=t('analyzing');$('#analysisError').hidden=true;try{const result=await rpc('analyze',{url:urls[0]});if(urlsFrom($('#urls').value).join('')!==urls[0])return;analyzed=result;analysisUrl=urls[0];selectSource(result.source);$('#videoTitle').textContent=result.title||result.url;$('#videoMeta').textContent=[result.uploader,duration(result.duration)].filter(Boolean).join(' · ');const image=$('#thumbnail');image.hidden=!result.thumbnail;image.src=result.thumbnail||'';image.onerror=()=>image.hidden=true;$('#preview').hidden=false;refreshOptions($('#homeOptions'));updateTrack();}catch(e){window.VideoFlowSounds?.play('error');$('#analysisError').textContent=t(e.message);$('#analysisError').hidden=false;}finally{button.disabled=false;button.querySelector('span').textContent=t('analyze')}}
+async function analyze() {
+  const urls = urlsFrom($('#urls').value);
+  if (!urls.length) return toast(t('selectOne'));
+  if (urls.length !== 1) return toast(t('oneOnly'));
+  const button = $('#analyze');
+  button.disabled = true;
+  button.querySelector('span').textContent = t('analyzing');
+  $('#analysisError').hidden = true;
+  try {
+    const result = await rpc('analyze', {url: urls[0]});
+    if (urlsFrom($('#urls').value).join('') !== urls[0]) return;
+    analyzed = result;
+    analysisUrl = urls[0];
+    selectSource(result.source);
+    $('#videoTitle').textContent = result.title || result.url;
+    const photos = result.photoCount ? t(result.photoCount === 1 ? 'tiktokPhoto' : 'tiktokPhotos').replace('{count}', result.photoCount) : '';
+    $('#videoMeta').textContent = [result.uploader, photos, duration(result.duration)].filter(Boolean).join(' · ');
+    const image = $('#thumbnail');
+    image.hidden = !result.thumbnail;
+    image.src = result.thumbnail || '';
+    image.onerror = () => image.hidden = true;
+    $('#preview').hidden = false;
+    refreshOptions($('#homeOptions'));
+    updateTrack();
+  } catch (error) {
+    window.VideoFlowSounds?.play('error');
+    $('#analysisError').textContent = t(error.message);
+    $('#analysisError').hidden = false;
+  } finally {
+    button.disabled = false;
+    button.querySelector('span').textContent = t('analyze');
+  }
+}
 async function enqueueDownloads(collection = false) {
   const button = $(collection ? '#importCollection' : '#download');
   if (button.disabled) return;
